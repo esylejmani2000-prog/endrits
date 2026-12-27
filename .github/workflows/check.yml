@@ -1,7 +1,7 @@
 name: Check
 
-# Runs on every branch except main (main is built by the deploy workflow) and on pull requests.
-# The built site is uploaded as an artifact so a branch can be previewed without touching endrits.com.
+# Runs on every branch except main (the deploy workflow builds main) and on pull requests.
+# The public pages are uploaded so a branch can be previewed without touching endrits.com.
 on:
   push:
     branches-ignore:
@@ -14,6 +14,15 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: app
+          POSTGRES_DB: endrits_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U app" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,9 +32,14 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://app@localhost:5432/endrits_test
       - run: npm run build
+      - run: npm run build:static
       - uses: actions/upload-artifact@v4
         with:
           name: site-preview
-          path: dist
+          path: .next-static
+          include-hidden-files: true
           retention-days: 14

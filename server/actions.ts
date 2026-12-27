@@ -8,7 +8,7 @@ import { SITE_FIELDS } from '@/content/site'
 import { weekSummary } from '@/lib/os/calc'
 import { addDays, daysBetween, isDay, quarterBounds, quarterOf, todayIn } from '@/lib/os/dates'
 import { GATE_STATES, gateOpen, gateReason, KINDS, type RecordKind } from '@/lib/os/types'
-import { getOwner, NotAuthorized, ownerDb } from './auth'
+import { NotAuthorized, ownerDb } from './auth'
 import type { Db } from './db'
 import { countTasksDone, getGoals, getHabits } from './queries'
 import { loadSample, startFresh } from './sample'
@@ -40,11 +40,11 @@ function ownerAction<S extends z.ZodType>(schema: S, run: (db: Db, input: z.outp
   }
 }
 
-/** Marks a change for the spreadsheet and sends it once the response is out. */
+/** Marks a change for the spreadsheet and sends it once the response is out. It stays marked if no sheet is connected yet. */
 async function queue(db: Db) {
-  const on = sheetsConfigured() && (await readSettings(db)).mode === 'live'
-  if (on) after(() => sync(db, 'push'))
-  return on
+  const live = (await readSettings(db)).mode === 'live'
+  if (live && sheetsConfigured()) after(() => sync(db, 'push'))
+  return live
 }
 
 const id = z.uuid()
@@ -246,7 +246,3 @@ export const saveSite = ownerAction(
     return 'Public site updated'
   },
 )
-
-export async function whoAmI() {
-  return (await getOwner())?.email ?? null
-}

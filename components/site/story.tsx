@@ -58,7 +58,7 @@ export function Story() {
           <ol ref={list} className="max-lg:mt-14">
             {chapters.map((x, i) => (
               <li key={x.id} id={x.id} data-i={i} className="flex flex-col justify-center max-lg:border-t max-lg:border-line max-lg:py-12 lg:min-h-[82svh] lg:first:min-h-[70svh]">
-                <div className={`transition-opacity duration-700 ${i === active ? '' : 'lg:opacity-45'}`}>
+                <div>
                   {x.photo && <div className="mb-7 overflow-hidden rounded-xl lg:hidden"><Picture id={x.photo} sizes="92vw" className="aspect-[4/3] w-full object-cover object-[50%_22%]" /></div>}
                   <p className="text-muted"><span className="font-semibold text-accent">{x.years}</span>{' '}<span className="ml-2">{x.place}</span></p>
                   <h3 className="mt-3 text-[clamp(1.75rem,1.3rem+1.6vw,2.6rem)]">{x.title}</h3>

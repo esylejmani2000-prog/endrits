@@ -1,103 +1,110 @@
 # endrits.com
 
-Personal site and product portfolio of Endrit Sylejmani.
+Endrit Sylejmani's portfolio, and Endrit OS, a private dashboard only he can open.
 
-Pages are written in React + TypeScript and rendered to static HTML at build
-time with Vite. Visitors get plain HTML and CSS plus about 3 KB of JavaScript
-for the mobile menu and copy-email button; the photo viewer (another 3 KB)
-loads only on pages that have images. GitHub Pages hosts the result.
+Next.js, TypeScript, Tailwind, Motion, Recharts, Postgres (Drizzle) and Google sign-in.
 
-| URL | Page |
-| --- | --- |
-| `/` | Home: intro, selected work, short about, contact |
-| `/work/` | All published case studies |
-| `/work/seedpay/` | SeedPay case study |
-| `/work/school-operations/` | School operations case study |
-| `/about/` | Bio, timeline, recognition, languages |
-| `/contact/` | Email and LinkedIn |
+## Two ways to run it
 
-## Run it
+| | Command | What you get |
+|---|---|---|
+| GitHub Pages | `npm run build:static` | Public pages only. The dashboard and API are not in the files at all. |
+| Vercel (or any Node host) | `npm run build` | Public pages, contact form, `/dashboard`, sheet sync and reminders. |
 
-Requires Node 22.18 or newer.
+GitHub Pages can't run a server, so the dashboard needs the second option. Every push to `main` publishes the first one through `.github/workflows/deploy.yml`.
 
-```bash
+> This repository is public. Never commit `.env.local`, a service-account file, a spreadsheet ID, or anything from the dashboard.
+
+## Run it locally
+
+Needs Node 22.18 or newer.
+
+```sh
 npm install
-npm run dev        # http://localhost:5173, pages rendered the same way as the build
-npm run check      # lint + typecheck + production build (+ internal link check)
-npm run preview    # serve the production build from dist/
+npm run dev
 ```
 
-`npm run build` resizes images, builds the client assets, renders every page
-to `dist/`, writes `404.html`, `sitemap.xml` and `robots.txt`, and fails if any
-internal link, image or `#anchor` doesn't resolve.
+The public site works with no setup. For the dashboard, copy `.env.example` to `.env.local`, fill it in, load it into your shell, and run `npm run db:migrate`.
 
-## Edit content
+Checks: `npm run check`. The database tests are skipped unless `TEST_DATABASE_URL` points to a throwaway database with "test" in its name. They erase it.
 
-Everything you'd normally change lives in `content/`. Layout code reads from it.
+## Put the dashboard online
 
-| File | What it holds |
-| --- | --- |
-| `content/site.ts` | Name, email, LinkedIn, homepage copy, nav, contact text, résumé link |
-| `content/work/*.ts` | One file per case study. `published: false` hides a project everywhere |
-| `content/work/index.ts` | Project order on the homepage and Work page |
-| `content/about.ts` | Bio, timeline, recognition, languages, photo gallery list |
-| `content/media.ts` | Every image: file, alt text, caption, focal point |
-| `content/media/` | Source image files |
+### 1. Import the project into Vercel
 
-To add a case study: copy `content/work/school-operations.ts`, change the slug,
-fill in the sections, and add it to `content/work/index.ts`. Sections can hold
-paragraphs, a (numbered) list, a small table, a step flow, and figures.
+Choose this repository. Vercel reads `vercel.json`; no build settings are needed. Before a database is added, the public site works and `/dashboard` says it isn't set up.
 
-## Photos
+### 2. Add a Postgres database
 
-Add a source file to `content/media/`, then describe it in `content/media.ts`.
-On `npm run dev` or `npm run build` each image is resized to 480–2400 px AVIF
-and WebP, and **all metadata (EXIF, GPS location, XMP, IPTC) is stripped**; the
-build fails if any survives, or if an image's alt text is empty or starts with
-"TODO". Width and height are recorded so pages never shift while images load.
+In Vercel, open Storage and add a Postgres database (Neon works well), or create one elsewhere. Set `DATABASE_URL` to its pooled connection string. Tables are created on each deploy.
 
-Images the layout is ready for:
+### 3. Set up Google sign-in
 
-| Id | File to add | Used | Crop |
-| --- | --- | --- | --- |
-| `portrait` | `content/media/portrait.jpg` | Home hero, right column | 4:5, cropped around `focal` (default: centre, 30% from top). Use ≥1200 px wide. |
-| `candid` | `content/media/candid.jpg` | Home About section and About page | 3:2 landscape, cropped around `focal`. Use ≥1600 px wide. Replace the TODO alt text. |
-| gallery | any ids you add | About page, "Places along the way" | 4:3 tiles, opens in the viewer. Appears once 3 or more ids are listed in `about.gallery`. |
+In [Google Cloud Console](https://console.cloud.google.com/), create a project and configure the OAuth consent screen. Then create an OAuth client of type Web application:
 
-Without `portrait` the hero shows a "Now" panel instead; without `candid` the
-About section shows a short facts list. Nothing breaks if a photo is missing.
+- Authorized JavaScript origin: `https://endrits.com`
+- Authorized redirect URI: `https://endrits.com/api/auth/callback/google`
 
-`focal: { x, y }` is where the subject sits, from 0 to 1 measured from the top
-left. Faces near the top of a tall photo want `y` around 0.25–0.35.
+To test on the `vercel.app` address first, add that address to both lists and set `NEXTAUTH_URL` to it.
 
-## Social preview
+### 4. Add environment variables in Vercel
 
-`public/og.png` (1200×630) is rendered from `scripts/og-template.html`.
-Regenerate it with any Chrome/Chromium after editing the template:
+| Name | Value |
+|---|---|
+| `DATABASE_URL` | From step 2 |
+| `OWNER_EMAILS` | The Google address allowed in. Separate several with commas. If empty, nobody can sign in. |
+| `NEXTAUTH_URL` | `https://endrits.com` |
+| `NEXTAUTH_SECRET` | Output of `openssl rand -base64 32` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | From step 3 |
+| `CRON_SECRET` | Output of `openssl rand -hex 32` |
 
-```bash
-chrome --headless --screenshot=public/og.png --window-size=1200,630 scripts/og-template.html
-```
+Redeploy, then open `/dashboard`. It starts with made-up sample data.
 
-## Deploy and preview
+### 5. Connect the goal spreadsheet
 
-- **Production**: pushing to `main` runs `.github/workflows/deploy.yml` and
-  publishes `dist/` to GitHub Pages at endrits.com (`public/CNAME`).
-- **Preview a branch without touching endrits.com**: every push to another
-  branch or pull request runs `.github/workflows/check.yml`, which uploads the
-  built site as the `site-preview` artifact. Download it from the workflow run,
-  unzip, and serve it locally (`npx serve site-preview`). Or check out the
-  branch and run `npm run build && npm run preview`.
+1. In the same Google Cloud project, enable the Google Sheets API.
+2. Create a service account and add a JSON key to it.
+3. Share the spreadsheet with the service account's email address as an Editor.
+4. Set `GOOGLE_SHEET_ID` (the part of the sheet's address between `/d/` and `/edit`), `GOOGLE_SERVICE_ACCOUNT_EMAIL` (`client_email` in the JSON) and `GOOGLE_SERVICE_ACCOUNT_KEY` (`private_key` in the JSON).
+5. Redeploy, open Settings, and choose Import my sheet. Make a copy of the spreadsheet first, as a backup.
 
-GitHub Pages has no server-side redirects. Old homepage anchors from the
-previous single-page site (`/#experience`, `/#education`, `/#honors`,
-`/#skills`) are forwarded to the About page in the browser; `/#about` and
-`/#contact` still exist on the homepage.
+How the sync behaves:
 
-## Design tokens
+- Columns are found by their headings in row 4 (or wherever the heading row is). Tabs must keep their names: Q1 Goals to Q4 Goals, Daily Check-in, Weekly Review, Finance.
+- An edit in the dashboard is saved first, then written to its cell. If Google is unavailable, the edit stays queued.
+- Cells that hold formulas are never written to.
+- A blank cell means "not reported". It is never read as zero or as a missed day.
+- If you change the same item in both places before a sync, the dashboard's version wins.
+- Journal entries, tasks, milestones, quarterly reviews, career and SeedPay records stay in the database only.
 
-All colours, glass settings, shadows, type sizes, spacing and motion durations
-are custom properties at the top of `src/styles/main.css`. Glass is used only
-for the floating nav, the mobile menu and the photo viewer controls, with a
-solid fallback when `backdrop-filter` or transparency is unavailable. Motion
-switches off under `prefers-reduced-motion`.
+### 6. Email (optional)
+
+Add `RESEND_API_KEY` and `EMAIL_FROM` from [Resend](https://resend.com) to receive contact messages and check-in reminders. Reminder emails contain no goals or numbers. Turn them on in Settings. Vercel runs the daily job once, at 01:00 UTC. Without email, contact messages still appear in Settings.
+
+### 7. Move endrits.com from GitHub Pages to Vercel
+
+Do this once the `vercel.app` address works.
+
+1. In Vercel, add `endrits.com` and `www.endrits.com` under Domains.
+2. At your domain registrar, replace the four GitHub A records and the `www` CNAME with the records Vercel shows. Leave any other records alone.
+3. In this repository's Settings, Pages, remove the custom domain, and disable the deploy workflow under Actions.
+
+To go back, restore the GitHub records and the custom domain.
+
+## How privacy is enforced
+
+- Sign-in is Google only. Only verified addresses in `OWNER_EMAILS` are accepted, and the list is checked again on every request. There is no registration.
+- Every private query goes through `ownerDb()` in `server/auth.ts`. Every action goes through `ownerAction()` in `server/actions.ts`. `tests/guard.test.ts` fails if new code goes around them.
+- Private pages are rendered per request, never cached, and marked `noindex`.
+- `scripts/check-static.mjs` fails the public build if it contains a private route or setting.
+
+## Edit the site
+
+- Headline, introduction, email and links: Settings in the dashboard, or `content/site.ts`.
+- Story: `content/story.ts`. Experience, skills and awards: `content/profile.ts`. Case studies: `content/work/`.
+- Photos: put the original in `content/media-src/`, add it to `content/media.ts`, and run `npm run images`. Location data is stripped.
+- Résumé: replace `public/endrit-sylejmani-resume.pdf`.
+
+A case study's `missing` list shows only in Settings, as a reminder of facts still needed. Leave a section empty rather than guess: empty sections don't appear.
+
+The logo files in `public/brand/` are cut from the supplied artwork. Don't redraw or recolor them.

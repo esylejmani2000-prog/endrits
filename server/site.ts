@@ -1,3 +1,4 @@
+import 'server-only'
 import { SITE_FIELDS, type Site } from '@/content/site'
 
 /** Public text. Only the `site` row is read; if the database is missing or down, the defaults are used. */

@@ -1,9 +1,10 @@
 import 'server-only'
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm'
 import { progressOf, statusOf, type Entries } from '@/lib/os/calc'
 import { activeQuarter, addDays, todayIn } from '@/lib/os/dates'
 import type { RecordKind } from '@/lib/os/types'
 import { ownerDb } from './auth'
+import type { Db } from './db'
 import { contactMessages, dayNotes, financeMonths, goalDocs, goalHistory, goals, habitEntries, habits, journal, pillars, records, reviews, steps } from './schema'
 import { loadSample } from './sample'
 import { readSettings } from './settings'
@@ -12,10 +13,17 @@ import { lastSync } from './sync'
 
 // Every function here starts with ownerDb(), which refuses anyone but the owner.
 
+const isEmpty = async (db: Db) => !(await db.select({ id: pillars.id }).from(pillars).limit(1)).length
+/** Several requests arrive together on a first visit; the lock lets only one of them load the sample. */
+const firstLoad = (db: Db) => db.transaction(async (tx) => {
+  await tx.execute(sql`select pg_advisory_xact_lock(7001)`)
+  if (await isEmpty(tx as unknown as Db)) await loadSample(tx as unknown as Db)
+})
+
 export async function getShell() {
   const db = await ownerDb()
   const settings = await readSettings(db)
-  if (settings.mode === 'sample' && !(await db.select({ id: pillars.id }).from(pillars).limit(1)).length) await loadSample(db)
+  if (settings.mode === 'sample' && (await isEmpty(db))) await firstLoad(db)
   const today = todayIn(settings.timeZone)
   const sync = await lastSync(db)
   return {

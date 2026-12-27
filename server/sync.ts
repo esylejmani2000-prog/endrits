@@ -1,5 +1,6 @@
 import 'server-only'
-import { and, desc, eq, inArray, isNotNull, sql } from 'drizzle-orm'
+import { and, desc, eq, getTableColumns, inArray, isNotNull, sql, type SQL } from 'drizzle-orm'
+import type { PgTable } from 'drizzle-orm/pg-core'
 import { OS_YEAR, todayIn } from '@/lib/os/dates'
 import { FINANCE_COLUMNS, parseDaily, parseFinance, parseGoals, parseWeekly, protectFormulas, TABS, type CellWrite, type FinanceField, type Grid } from '@/lib/os/sheet-map'
 import type { Db } from './db'
@@ -9,22 +10,26 @@ import { readSettings, writeSettings } from './settings'
 import { readTabs, SheetError, writeCells } from './sheets'
 
 const ALL_TABS = [1, 2, 3, 4].map(TABS.goals).concat(TABS.daily, TABS.weekly, TABS.finance)
+/** Postgres changes a row's xmin on every write, so it shows whether a row was edited after it was read. */
+const rev = (t: PgTable) => sql<string>`${t}.xmin::text`
 const cell = (v: string | number | null | undefined) => v ?? ''
 
 /** Writes edits made in the dashboard into the matching cells. Cells that hold formulas are never touched. */
 async function push(db: Db, values: Record<string, Grid>, formulas: Record<string, Grid>) {
   const writes: CellWrite[] = []
+  const placed = new Set<string>()
   const add = (tab: string, row: number, col: number, value: string | number | null | undefined) => {
     if (col >= 0 && cell(values[tab][row]?.[col] as string) !== cell(value)) writes.push({ tab, row, col, value: cell(value) })
   }
 
-  const dirtyGoals = await db.select().from(goals).where(and(eq(goals.dirty, true), isNotNull(goals.externalId)))
+  const dirtyGoals = await db.select({ ...getTableColumns(goals), rev: rev(goals) }).from(goals).where(and(eq(goals.dirty, true), isNotNull(goals.externalId)))
   for (const q of [1, 2, 3, 4]) {
     const tab = TABS.goals(q)
     const { goals: sheet, col } = parseGoals(values[tab], formulas[tab])
     for (const g of dirtyGoals) {
       const at = sheet.find((s) => s.externalId === g.externalId)
       if (!at) continue
+      placed.add(g.id)
       add(tab, at.row, col.title, g.title)
       add(tab, at.row, col.target, g.target)
       if (!at.derived) add(tab, at.row, col.actual, g.actual)
@@ -36,25 +41,29 @@ async function push(db: Db, values: Record<string, Grid>, formulas: Record<strin
 
   const daily = parseDaily(values[TABS.daily])
   const dirtyEntries = await db
-    .select({ habitId: habitEntries.habitId, day: habitEntries.day, value: habitEntries.value, column: habits.sheetColumn })
+    .select({ habitId: habitEntries.habitId, day: habitEntries.day, value: habitEntries.value, rev: rev(habitEntries), column: habits.sheetColumn })
     .from(habitEntries).innerJoin(habits, eq(habits.id, habitEntries.habitId)).where(eq(habitEntries.dirty, true))
   for (const e of dirtyEntries) {
     const row = daily.rows.find((r) => r.day === e.day)
     const h = daily.habits.find((x) => x.sheetColumn === e.column)
-    if (row && h) add(TABS.daily, row.row, h.col, e.value)
+    if (!row || !h) continue
+    placed.add(e.habitId + e.day)
+    add(TABS.daily, row.row, h.col, e.value)
   }
-  const dirtyNotes = await db.select().from(dayNotes).where(eq(dayNotes.dirty, true))
+  const dirtyNotes = await db.select({ ...getTableColumns(dayNotes), rev: rev(dayNotes) }).from(dayNotes).where(eq(dayNotes.dirty, true))
   for (const n of dirtyNotes) {
     const row = daily.rows.find((r) => r.day === n.day)
     if (!row) continue
+    placed.add(n.day)
     for (const k of ['win', 'blocker', 'focus'] as const) add(TABS.daily, row.row, daily.text[k], n[k])
   }
 
   const weekly = parseWeekly(values[TABS.weekly], formulas[TABS.weekly])
-  const dirtyReviews = await db.select().from(reviews).where(and(eq(reviews.dirty, true), eq(reviews.kind, 'week')))
+  const dirtyReviews = await db.select({ ...getTableColumns(reviews), rev: rev(reviews) }).from(reviews).where(and(eq(reviews.dirty, true), eq(reviews.kind, 'week')))
   for (const w of dirtyReviews) {
     const row = weekly.rows.find((r) => r.periodEnd === w.periodEnd)
     if (!row) continue
+    placed.add(w.id)
     for (const m of weekly.metrics) add(TABS.weekly, row.row, m.col, w.metrics[m.heading])
     add(TABS.weekly, row.row, weekly.col.wins, w.accomplished)
     add(TABS.weekly, row.row, weekly.col.blockers, w.heldBack)
@@ -62,10 +71,11 @@ async function push(db: Db, values: Record<string, Grid>, formulas: Record<strin
   }
 
   const finance = parseFinance(values[TABS.finance])
-  const dirtyMonths = await db.select().from(financeMonths).where(eq(financeMonths.dirty, true))
+  const dirtyMonths = await db.select({ ...getTableColumns(financeMonths), rev: rev(financeMonths) }).from(financeMonths).where(eq(financeMonths.dirty, true))
   for (const m of dirtyMonths) {
     const row = finance.rows.find((r) => r.monthEnd === m.monthEnd)
     if (!row) continue
+    placed.add(m.monthEnd)
     for (const f of Object.keys(FINANCE_COLUMNS) as FinanceField[]) add(TABS.finance, row.row, finance.col[f], m[f])
     add(TABS.finance, row.row, finance.col.notes, m.notes)
   }
@@ -73,13 +83,15 @@ async function push(db: Db, values: Record<string, Grid>, formulas: Record<strin
   const { safe, refused } = protectFormulas(writes, formulas)
   await writeCells(safe)
   // Only clear what was read above, so an edit made meanwhile stays queued.
-  if (dirtyGoals.length) await db.update(goals).set({ dirty: false }).where(inArray(goals.id, dirtyGoals.map((g) => g.id)))
-  for (const e of dirtyEntries)
-    await db.update(habitEntries).set({ dirty: false }).where(and(eq(habitEntries.habitId, e.habitId), eq(habitEntries.day, e.day), sql`${habitEntries.value} is not distinct from ${e.value}`))
-  if (dirtyNotes.length) await db.update(dayNotes).set({ dirty: false }).where(inArray(dayNotes.day, dirtyNotes.map((n) => n.day)))
-  if (dirtyReviews.length) await db.update(reviews).set({ dirty: false }).where(inArray(reviews.id, dirtyReviews.map((r) => r.id)))
-  if (dirtyMonths.length) await db.update(financeMonths).set({ dirty: false }).where(inArray(financeMonths.monthEnd, dirtyMonths.map((m) => m.monthEnd)))
-  return { written: safe.length, refused: refused.length }
+  const same = (t: PgTable, seen: string) => sql`${rev(t)} = ${seen}`
+  const clear = (t: typeof goals | typeof habitEntries | typeof dayNotes | typeof reviews | typeof financeMonths, where: SQL | undefined) => db.update(t).set({ dirty: false }).where(where)
+  for (const g of dirtyGoals) await clear(goals, and(eq(goals.id, g.id), same(goals, g.rev)))
+  for (const e of dirtyEntries) await clear(habitEntries, and(eq(habitEntries.habitId, e.habitId), eq(habitEntries.day, e.day), same(habitEntries, e.rev)))
+  for (const n of dirtyNotes) await clear(dayNotes, and(eq(dayNotes.day, n.day), same(dayNotes, n.rev)))
+  for (const w of dirtyReviews) await clear(reviews, and(eq(reviews.id, w.id), same(reviews, w.rev)))
+  for (const m of dirtyMonths) await clear(financeMonths, and(eq(financeMonths.monthEnd, m.monthEnd), same(financeMonths, m.rev)))
+  const total = dirtyGoals.length + dirtyEntries.length + dirtyNotes.length + dirtyReviews.length + dirtyMonths.length
+  return { written: safe.length, refused: refused.length, unplaced: total - placed.size }
 }
 
 /** Copies the spreadsheet into the database. A blank cell means "not reported". */
@@ -156,11 +168,26 @@ async function pull(db: Db, values: Record<string, Grid>, formulas: Record<strin
 
 export interface SyncResult { ok: boolean; message: string }
 
-/** `push` only sends pending edits; `full` sends them and then reads everything back. */
-export async function sync(db: Db, mode: 'push' | 'full'): Promise<SyncResult> {
-  const [run] = await db.insert(syncRuns).values({}).returning()
+/**
+ * `push` only sends pending edits; `full` sends them and then reads everything back.
+ * One sync runs at a time. A waiting sync holds no connection, so a burst of edits can't exhaust the pool.
+ */
+export async function sync(db: Db, mode: 'push' | 'full', wait = 2000): Promise<SyncResult> {
+  for (let tries = 0; tries < 12; tries++) {
+    const done = await db.transaction(async (tx) => {
+      const [{ free }] = await tx.execute<{ free: boolean }>(sql`select pg_try_advisory_xact_lock(7002) as free`)
+      return free ? run(db, mode) : null
+    })
+    if (done) return done
+    await new Promise((r) => setTimeout(r, wait))
+  }
+  return { ok: false, message: 'Another sync is still running. Your edits are queued and go out with the next one.' }
+}
+
+async function run(db: Db, mode: 'push' | 'full'): Promise<SyncResult> {
+  const [log] = await db.insert(syncRuns).values({}).returning()
   const finish = async (r: SyncResult, pulled = 0, pushed = 0) => {
-    await db.update(syncRuns).set({ finishedAt: new Date(), ok: r.ok, message: r.message, pulled, pushed }).where(eq(syncRuns.id, run.id))
+    await db.update(syncRuns).set({ finishedAt: new Date(), ok: r.ok, message: r.message, pulled, pushed }).where(eq(syncRuns.id, log.id))
     return r
   }
   try {
@@ -175,7 +202,8 @@ export async function sync(db: Db, mode: 'push' | 'full'): Promise<SyncResult> {
     const sent = await push(db, before, formulas)
     const pulled = mode === 'full' ? await pull(db, sent.written ? await readTabs(ALL_TABS, 'UNFORMATTED_VALUE') : before, formulas, todayIn(timeZone)) : 0
     const kept = sent.refused ? ` ${sent.refused} ${sent.refused === 1 ? 'cell holds a formula and was' : 'cells hold formulas and were'} left alone.` : ''
-    return finish({ ok: true, message: `Synced. ${sent.written} ${sent.written === 1 ? 'edit' : 'edits'} sent to the sheet.${kept}` }, pulled, sent.written)
+    const lost = sent.unplaced ? ` ${sent.unplaced} ${sent.unplaced === 1 ? 'edit has' : 'edits have'} no matching row in the sheet and ${sent.unplaced === 1 ? 'stays' : 'stay'} here only.` : ''
+    return finish({ ok: true, message: `Synced. ${sent.written} ${sent.written === 1 ? 'edit' : 'edits'} sent to the sheet.${kept}${lost}` }, pulled, sent.written)
   } catch (e) {
     const known = e instanceof SheetError || (e instanceof Error && /heading|missing one of/.test(e.message))
     if (!known) console.error('sync failed', e instanceof Error ? e.name : 'unknown')
