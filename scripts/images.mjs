@@ -1,77 +1,30 @@
-// Builds responsive images for every entry in content/media.ts whose source file exists.
-// Output: public/media/<id>-<width>.{avif,webp} and src/generated/media-manifest.json.
-// Metadata (EXIF, including GPS location, XMP, IPTC) is stripped from every output.
-
+// Resizes every image in content/media.ts to AVIF and WebP and strips metadata, including GPS.
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
 import { media } from '../content/media.ts'
 
-const SRC = 'content/media'
 const OUT = 'public/media'
-const MANIFEST = 'src/generated/media-manifest.json'
-const WIDTHS = [480, 800, 1200, 1600, 2400]
-
-const exists = (p) => fs.access(p).then(() => true, () => false)
-
-async function isFresh(output, sourceStat) {
-  try {
-    return (await fs.stat(output)).mtimeMs >= sourceStat.mtimeMs
-  } catch {
-    return false
-  }
-}
-
+const WIDTHS = [400, 800, 1200, 1800, 2400]
 await fs.mkdir(OUT, { recursive: true })
-await fs.mkdir(path.dirname(MANIFEST), { recursive: true })
-
 const manifest = {}
-const keep = new Set()
-const skipped = []
-
-for (const [id, entry] of Object.entries(media)) {
-  const source = path.join(SRC, entry.file)
-  if (!(await exists(source))) {
-    skipped.push(`${id} (${source})`)
-    continue
-  }
-  if (!entry.alt?.trim() || /^todo\b/i.test(entry.alt.trim())) {
-    throw new Error(`content/media.ts: "${id}" needs real alt text before it can be published.`)
-  }
-
-  const sourceStat = await fs.stat(source)
-  const meta = await sharp(source).metadata()
-  const rotated = (meta.orientation ?? 1) >= 5
-  const width = rotated ? meta.height : meta.width
-  const height = rotated ? meta.width : meta.height
-
-  const widths = [...new Set([...WIDTHS.filter((w) => w < width), Math.min(width, WIDTHS.at(-1))])]
-  const variants = []
-  for (const w of widths) {
-    const base = `${id}-${w}`
-    const avif = path.join(OUT, `${base}.avif`)
-    const webp = path.join(OUT, `${base}.webp`)
-    keep.add(avif).add(webp)
-    if (!(await isFresh(avif, sourceStat)) || !(await isFresh(webp, sourceStat))) {
-      const pipeline = sharp(source).rotate().resize({ width: w, withoutEnlargement: true })
-      await pipeline.clone().avif({ quality: 58, effort: 5 }).toFile(avif)
-      await pipeline.clone().webp({ quality: 80 }).toFile(webp)
-      for (const file of [avif, webp]) {
-        const out = await sharp(file).metadata()
-        if (out.exif || out.xmp || out.iptc) throw new Error(`Metadata was not stripped from ${file}`)
-      }
+for (const [id, { file, alt }] of Object.entries(media)) {
+  if (!alt || /todo/i.test(alt)) throw new Error(`content/media.ts: "${id}" needs alt text`)
+  const source = path.join('content/media-src', file)
+  const { mtimeMs } = await fs.stat(source)
+  const img = sharp(source).rotate()
+  const { info } = await img.clone().toBuffer({ resolveWithObject: true })
+  const widths = [...WIDTHS.filter((w) => w < info.width), Math.min(info.width, WIDTHS.at(-1))]
+  for (const w of widths)
+    for (const ext of ['avif', 'webp']) {
+      const out = path.join(OUT, `${id}-${w}.${ext}`)
+      const fresh = await fs.stat(out).then((s) => s.mtimeMs >= mtimeMs, () => false)
+      if (fresh) continue
+      await img.clone().resize({ width: w })[ext]({ quality: ext === 'avif' ? 62 : 82 }).toFile(out)
+      const meta = await sharp(out).metadata()
+      if (meta.exif || meta.xmp || meta.iptc) throw new Error(`Metadata was left in ${out}`)
     }
-    variants.push({ width: w, avif: `/media/${base}.avif`, webp: `/media/${base}.webp` })
-  }
-  const last = variants.at(-1)
-  manifest[id] = { width: last.width, height: Math.round((height / width) * last.width), variants }
+  manifest[id] = { width: info.width, height: info.height, widths }
 }
-
-for (const file of await fs.readdir(OUT)) {
-  const full = path.join(OUT, file)
-  if (!keep.has(full)) await fs.rm(full)
-}
-
-await fs.writeFile(MANIFEST, JSON.stringify(manifest, null, 2) + '\n')
-
-console.log(`images: ${Object.keys(manifest).length} processed` + (skipped.length ? `, ${skipped.length} not added yet: ${skipped.join(', ')}` : ''))
+await fs.writeFile('lib/media-manifest.json', JSON.stringify(manifest))
+console.log(`images: ${Object.keys(manifest).length} ready`)

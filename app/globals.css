@@ -1,0 +1,151 @@
+@import '@fontsource/marcellus/latin-400.css';
+@import '@fontsource/marcellus/latin-ext-400.css';
+@import '@fontsource/hanken-grotesk/latin-400.css';
+@import '@fontsource/hanken-grotesk/latin-ext-400.css';
+@import '@fontsource/hanken-grotesk/latin-600.css';
+@import 'tailwindcss';
+
+/* Navy, off-white and banknote emerald. Gold belongs to the logo alone. */
+:root {
+  color-scheme: dark;
+  --bg: #0a1220;
+  --surface: #0f1b2d;
+  --raised: #16263e;
+  --ink: #f4efe4;
+  --muted: #a8b3c3;
+  --line: rgb(244 239 228 / 0.14);
+  --line-strong: rgb(244 239 228 / 0.42);
+  --accent: #45c498;
+  --accent-hover: #63d3ad;
+  --on-accent: #05211a;
+  --wash: rgb(69 196 152 / 0.12);
+  --engrave: 69 196 152;
+  --good: #45c498;
+  --warn: #e3b04b;
+  --bad: #f08a80;
+  --chart-1: #2fa67d;
+  --chart-2: #7388d6;
+  --chart-ref: #7f8ca0;
+  --glass: rgb(20 34 56 / 0.62);
+  --glass-line: rgb(255 255 255 / 0.16);
+  --sheen: rgb(255 255 255 / 0.1);
+  --shadow: 0 24px 60px -24px rgb(0 0 0 / 0.65);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f6f4;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --ink: #0f1b2d;
+  --muted: #4a586c;
+  --line: rgb(15 27 45 / 0.14);
+  --line-strong: rgb(15 27 45 / 0.5);
+  --accent: #0a7354;
+  --accent-hover: #085c43;
+  --on-accent: #ffffff;
+  --wash: rgb(10 115 84 / 0.09);
+  --engrave: 10 115 84;
+  --good: #0a7354;
+  --warn: #8a5a00;
+  --bad: #b3372b;
+  --chart-1: #0b7d5c;
+  --chart-2: #5b6fb5;
+  --chart-ref: #7a8697;
+  --glass: rgb(255 255 255 / 0.72);
+  --glass-line: rgb(15 27 45 / 0.12);
+  --sheen: rgb(255 255 255 / 0.9);
+  --shadow: 0 24px 60px -28px rgb(15 27 45 / 0.3);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-wash: var(--wash);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-display: 'Marcellus', Georgia, serif;
+  --font-sans: 'Hanken Grotesk', system-ui, sans-serif;
+  --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html { scroll-padding-top: 6.5rem; -webkit-text-size-adjust: 100%; }
+  body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 1.0625rem; line-height: 1.65; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3, .display { font-family: var(--font-display); font-weight: 400; line-height: 1.12; text-wrap: balance; }
+  p, li, dd { text-wrap: pretty; }
+  button, [role='button'], summary, select { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  ::selection { background: var(--accent); color: var(--on-accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  input, textarea, select { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+}
+
+@layer components {
+  .wrap { width: 100%; max-width: 78rem; margin-inline: auto; padding-inline: clamp(1.25rem, 4vw, 3rem); }
+  .figure { font-family: var(--font-sans); font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .h2 { font-size: clamp(2.1rem, 1.5rem + 2.4vw, 3.5rem); }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 3rem; padding: 0.5rem 1.4rem; border-radius: 0.6rem; border: 1px solid transparent; font-weight: 600; line-height: 1.2; text-align: center; transition: background-color 0.25s, border-color 0.25s, color 0.25s; }
+  .btn-primary { background: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-line { border-color: var(--line-strong); }
+  .btn-line:hover:not(:disabled) { border-color: var(--accent); background: var(--wash); }
+  .btn:disabled { opacity: 0.55; }
+  .btn-small { min-height: 2.5rem; padding: 0.3rem 0.9rem; font-size: 0.95rem; }
+
+  /* The underline draws in from the left. */
+  .link { font-weight: 600; background: linear-gradient(var(--accent), var(--accent)) 0 100% / 100% 1px no-repeat; padding-bottom: 2px; transition: background-size 0.5s var(--ease-calm), color 0.25s; }
+  .link:hover { color: var(--accent); background-size: 100% 2px; }
+  .link-quiet { background-size: 0 1px; }
+  .link-quiet:hover { background-size: 100% 1px; }
+
+  /* Glass is for things that float: the bar, the form and dialogs. A light follows the pointer. */
+  .glass { position: relative; isolation: isolate; background: var(--glass); border: 1px solid var(--glass-line); -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%); box-shadow: inset 0 1px 0 var(--glass-line), var(--shadow); }
+  .glass::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: radial-gradient(18rem circle at var(--x, 50%) var(--y, 0%), var(--sheen), transparent 70%); opacity: 0; transition: opacity 0.6s; pointer-events: none; }
+  .glass:hover::before { opacity: 1; }
+  @supports not (backdrop-filter: blur(1px)) { .glass { background: var(--raised); } }
+  @media (prefers-reduced-transparency: reduce) { .glass { background: var(--raised); backdrop-filter: none; } }
+
+  .field { width: 100%; min-height: 2.9rem; padding: 0.6rem 0.85rem; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 0.55rem; transition: border-color 0.2s; }
+  .field:hover { border-color: var(--muted); }
+  .field:focus { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
+  .field[aria-invalid='true'] { border-color: var(--bad); }
+  .field:disabled { opacity: 0.6; }
+  textarea.field { min-height: 5.5rem; resize: vertical; }
+  .label { display: block; margin-bottom: 0.35rem; font-weight: 600; font-size: 0.95rem; }
+
+  .logo-light { display: none; }
+  [data-theme='light'] .logo-light { display: block; }
+  [data-theme='light'] .logo-dark { display: none; }
+
+  /* Rows that open: the height animates where the browser supports it. */
+  .fold { interpolate-size: allow-keywords; }
+  .fold::details-content { height: 0; overflow: clip; transition: height 0.6s var(--ease-calm), content-visibility 0.6s allow-discrete; }
+  .fold[open]::details-content { height: auto; }
+  .fold > summary { list-style: none; }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold .plus { transition: rotate 0.5s var(--ease-calm); }
+  .fold[open] .plus { rotate: 45deg; }
+
+  .rise { opacity: 0; translate: 0 1.1em; animation: rise 1.1s var(--ease-calm) forwards; }
+  @keyframes rise { to { opacity: 1; translate: 0 0; } }
+}
+
+.range { appearance: none; width: 100%; height: 2.25rem; background: transparent; }
+.range::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: var(--line-strong); }
+.range::-moz-range-track { height: 3px; border-radius: 3px; background: var(--line-strong); }
+.range::-webkit-slider-thumb { appearance: none; width: 1.4rem; height: 1.4rem; margin-top: calc(-0.7rem + 1.5px); border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--accent); }
+.range::-moz-range-thumb { width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--accent); border: 3px solid var(--surface); box-shadow: 0 0 0 1px var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
